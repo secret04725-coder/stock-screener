@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>选股看板 v3.0</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+:root {
+  --bg:#0a0c10; --bg2:#12151c; --card:#161a24; --border:#1e2330; --border2:#2a3040;
+  --text:#e4e6eb; --text2:#9ca3af; --text3:#6b7280;
+  --up:#ef4444; --down:#22c55e; --blue:#3b82f6; --amber:#f59e0b; --purple:#a78bfa;
+  --accent:#6366f1; --accent2:#818cf8;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro","PingFang SC",sans-serif;overflow:hidden;height:100vh;}
+
+/* ── 3-column layout ── */
+.app{display:grid;grid-template-columns:200px 1fr 320px;grid-template-rows:40px 1fr;height:100vh;gap:0;}
+.topbar{grid-column:1/-1;background:var(--bg2);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 16px;gap:16px;}
+.topbar h1{font-size:14px;font-weight:700;background:linear-gradient(135deg,var(--accent2),var(--accent));-webkit-background-clip:text;-webkit-text-fill-color:transparent;white-space:nowrap;}
+.topbar .idx{font-size:12px;color:var(--text2);display:flex;gap:12px;align-items:center;}
+.topbar .idx span{font-weight:600;}
+.topbar .status-dot{width:6px;height:6px;border-radius:50%;display:inline-block;margin-right:3px;}
+.topbar .status-dot.ok{background:#22c55e;} .topbar .status-dot.bad{background:#ef4444;}
+.topbar .advice-text{margin-left:auto;font-size:11px;color:var(--text3);max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+/* Left panel */
+.left{background:var(--bg2);border-right:1px solid var(--border);overflow-y:auto;display:flex;flex-direction:column;}
+.left::-webkit-scrollbar{width:3px;} .left::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
+.left-section{padding:10px 12px 6px;border-bottom:1px solid var(--border);}
+.left-section h3{font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;}
+
+/* Sector list */
+.sec-item{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;cursor:pointer;transition:background .15s;margin-bottom:2px;font-size:13px;}
+.sec-item:hover{background:var(--border);}
+.sec-item.active{background:rgba(99,102,241,.15);border:1px solid rgba(99,102,241,.3);}
+.sec-dot{width:8px;height:8px;border-radius:2px;flex-shrink:0;}
+.sec-name{flex:1;font-weight:500;}
+.sec-chg{font-size:12px;font-weight:600;text-align:right;}
+.sec-flow{font-size:10px;padding:1px 5px;border-radius:3px;white-space:nowrap;}
+.sec-flow.in{background:#052e16;color:#4ade80;} .sec-flow.out{background:#1c0a0a;color:#fca5a5;}
+.sec-flow.flat{background:var(--border);color:var(--text3);}
+.sec-score{font-size:11px;color:var(--text3);font-weight:600;min-width:22px;text-align:right;}
+
+/* Search in left */
+.search-wrap{padding:8px 12px;border-bottom:1px solid var(--border);}
+.search-mini{width:100%;background:var(--card);border:1px solid var(--border);border-radius:6px;padding:7px 10px;font-size:13px;color:var(--text);outline:none;}
+.search-mini:focus{border-color:var(--accent);}
+.search-mini::placeholder{color:var(--text3);}
+.sug-drop{position:absolute;left:0;right:0;top:100%;background:var(--card);border:1px solid var(--border);border-radius:6px;z-index:200;max-height:300px;overflow-y:auto;display:none;}
+.sug-drop.show{display:block;}
+.sug-item{padding:6px 10px;font-size:12px;cursor:pointer;display:flex;justify-content:space-between;}
+.sug-item:hover{background:rgba(99,102,241,.15);}
+
+/* Center panel */
+.center{overflow:hidden;display:flex;flex-direction:column;background:var(--bg);}
+.center-head{padding:10px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;background:var(--bg2);flex-shrink:0;}
+.center-head h2{font-size:15px;font-weight:700;}
+.center-head .sub{font-size:12px;color:var(--text3);}
+.center-tabs{display:flex;gap:0;margin-left:auto;}
+.center-tab{padding:5px 12px;font-size:12px;color:var(--text3);cursor:pointer;border-bottom:2px solid transparent;font-weight:500;}
+.center-tab:hover{color:var(--text2);}
+.center-tab.active{color:var(--accent);border-bottom-color:var(--accent);}
+
+/* Stock list in center */
+.stock-list{flex:1;overflow-y:auto;padding:0;}
+.stock-list::-webkit-scrollbar{width:4px;} .stock-list::-webkit-scrollbar-thumb{background:var(--border2);border-radius:4px;}
+.stock-row{display:grid;grid-template-columns:100px 70px 55px 55px 65px 40px 1fr;align-items:center;padding:8px 16px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .1s;font-size:13px;}
+.stock-row:hover{background:rgba(99,102,241,.08);}
+.stock-row.active{background:rgba(99,102,241,.12);border-left:2px solid var(--accent);}
+.stock-row .s-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.stock-row .s-code{font-size:11px;color:var(--text3);font-family:monospace;}
+.stock-row .s-price{font-weight:600;}
+.stock-row .s-chg{font-weight:600;font-size:12px;}
+.stock-row .s-vol{font-size:12px;color:var(--text2);}
+.stock-row .s-score{font-size:12px;font-weight:700;text-align:center;padding:2px 6px;border-radius:4px;color:#fff;}
+.stock-row .s-signals{display:flex;gap:3px;flex-wrap:wrap;}
+.stock-row .s-tag{font-size:10px;padding:1px 6px;border-radius:3px;background:#1e3a5f;color:#93c5fd;white-space:nowrap;}
+.stock-header{display:grid;grid-template-columns:100px 70px 55px 55px 65px 40px 1fr;padding:5px 16px;font-size:11px;color:var(--text3);border-bottom:1px solid var(--border);background:var(--bg2);position:sticky;top:0;z-index:10;}
+
+/* Chart view in center */
+.chart-view{flex:1;display:none;flex-direction:column;}
+.chart-view.active{display:flex;}
+.chart-container{flex:1;min-height:0;}
+.chart-toolbar{display:flex;gap:6px;padding:6px 16px;background:var(--bg2);border-top:1px solid var(--border);flex-shrink:0;}
+.chart-toolbar button{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:4px 12px;font-size:11px;color:var(--text2);cursor:pointer;}
+.chart-toolbar button.active{border-color:var(--accent);color:var(--accent);background:rgba(99,102,241,.1);}
+.chart-toolbar button:hover{border-color:var(--accent);}
+
+/* Right panel */
+.right{background:var(--bg2);border-left:1px solid var(--border);overflow-y:auto;display:flex;flex-direction:column;}
+.right::-webkit-scrollbar{width:3px;} .right::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
+.right-empty{padding:40px 20px;text-align:center;color:var(--text3);font-size:13px;}
+.right-head{padding:12px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-shrink:0;}
+.right-head h3{font-size:15px;font-weight:700;}
+.right-head .r-code{font-size:11px;color:var(--text3);font-family:monospace;}
+.right-head .r-score{font-size:18px;font-weight:800;padding:4px 10px;border-radius:8px;color:#fff;}
+
+.right-body{padding:0;flex:1;}
+.detail-section{border-bottom:1px solid var(--border);}
+.detail-header{padding:10px 14px;font-size:12px;font-weight:600;color:var(--text2);cursor:pointer;display:flex;align-items:center;justify-content:space-between;background:var(--card);transition:background .15s;}
+.detail-header:hover{background:var(--border);}
+.detail-header .arrow{font-size:10px;color:var(--text3);transition:transform .2s;}
+.detail-header.open .arrow{transform:rotate(180deg);}
+.detail-content{display:none;padding:10px 14px;}
+.detail-content.open{display:block;}
+
+/* Detail items */
+.d-row{display:flex;justify-content:space-between;padding:3px 0;font-size:12px;}
+.d-row .dl{color:var(--text3);} .d-row .dv{font-weight:600;}
+.d-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;}
+.d-box{background:var(--bg);border-radius:6px;padding:8px 10px;}
+.d-box .dl{font-size:10px;color:var(--text3);} .d-box .dv{font-size:14px;font-weight:700;margin-top:2px;}
+
+/* Tags */
+.tags{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0;}
+.tag{font-size:11px;padding:2px 8px;border-radius:99px;font-weight:500;}
+.tag-sig{background:#1e3a5f;color:#93c5fd;} .tag-vol{background:#3b0f0f;color:#fca5a5;}
+.tag-trend{background:#1a1a2e;color:var(--purple);} .tag-nosig{background:var(--border);color:var(--text3);}
+.tag-rsi-l{background:#052e16;color:#86efac;} .tag-rsi-h{background:#3b0f0f;color:#fca5a5;}
+
+/* Diagnosis */
+.diag-list{padding:0;list-style:none;}
+.diag-list li{font-size:12px;padding:3px 0 3px 14px;position:relative;color:var(--text2);line-height:1.5;}
+.diag-list li::before{content:'';position:absolute;left:0;top:8px;width:5px;height:5px;border-radius:50%;}
+.diag-bull li::before{background:#22c55e;} .diag-bear li::before{background:#ef4444;}
+
+/* Support/Resistance */
+.sr-row{display:grid;grid-template-columns:auto 1fr auto;gap:6px;font-size:12px;padding:3px 0;align-items:center;}
+.sr-row .sr-type{color:var(--text3);} .sr-row .sr-str{font-size:10px;color:var(--text3);}
+.sr-support .sr-price{color:#86efac;font-weight:600;} .sr-resist .sr-price{color:#fca5a5;font-weight:600;}
+
+/* Buy/Sell range */
+.range-box{display:flex;gap:8px;margin-bottom:8px;}
+.range-item{flex:1;border-radius:6px;padding:8px 10px;text-align:center;}
+.range-buy{background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.2);}
+.range-sell{background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.2);}
+.range-item .rl{font-size:10px;color:var(--text3);} .range-item .rv{font-size:13px;font-weight:700;margin-top:2px;}
+.range-buy .rv{color:#86efac;} .range-sell .rv{color:#fca5a5;}
+
+/* 52w position bar */
+.pos-bar{width:100%;height:6px;background:var(--border);border-radius:3px;position:relative;margin:6px 0;}
+.pos-fill{height:100%;border-radius:3px;background:linear-gradient(90deg,#22c55e,#f59e0b,#ef4444);}
+.pos-dot{position:absolute;top:-4px;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--accent);transform:translateX(-50%);}
+
+/* Zone badge */
+.zone-badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;}
+.zone-bottom{background:#052e16;color:#4ade80;} .zone-low{background:#0a2e1e;color:#6ee7b7;}
+.zone-midlow{background:var(--border);color:var(--text2);} .zone-midhigh{background:#1c1304;color:#fcd34d;}
+.zone-high{background:#2a0a0a;color:#fca5a5;} .zone-top{background:#1c0a0a;color:#ef4444;}
+
+/* Sentiment */
+.senti{display:inline-block;padding:1px 7px;border-radius:99px;font-size:11px;font-weight:600;}
+.senti-bullish{background:#052e16;color:#4ade80;} .senti-bearish{background:#1c0a0a;color:#fca5a5;}
+.senti-warning{background:#1c1304;color:#fcd34d;} .senti-neutral{background:var(--border);color:var(--text2);}
+
+/* Fund grid */
+.fund-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;}
+.fund-item{background:var(--bg);border-radius:4px;padding:6px 8px;text-align:center;}
+.fund-item .fl{font-size:10px;color:var(--text3);} .fund-item .fv{font-size:13px;font-weight:700;margin-top:1px;}
+
+/* Scrollbar */
+::-webkit-scrollbar{width:4px;height:4px;} ::-webkit-scrollbar-thumb{background:var(--border2);border-radius:4px;}
+
+/* Loading */
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.2);border-top-color:#fff;border-radius:50%;animation:spin .6s linear infinite;vertical-align:middle;}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-overlay{position:absolute;inset:0;background:rgba(10,12,16,.8);display:flex;align-items:center;justify-content:center;z-index:50;font-size:13px;color:var(--text2);flex-direction:column;gap:10px;}
+
+.up{color:var(--up)} .down{color:var(--down)}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Top bar -->
+  <div class="topbar">
+    <h1>选股看板 v3.0</h1>
+    <div class="idx" id="topIdx">
+      <span style="color:var(--text3)">加载中...</span>
+    </div>
+    <div class="advice-text" id="topAdvice"></div>
+  </div>
+
+  <!-- Left panel -->
+  <div class="left">
+    <div class="search-wrap" style="position:relative;">
+      <input class="search-mini" id="searchInput" placeholder="搜索股票..." autocomplete="off" />
+      <div class="sug-drop" id="sugDrop"></div>
+    </div>
+
+    <div class="left-section">
+      <h3>板块排名</h3>
+      <div id="sectorList">
+        <div style="padding:20px;text-align:center;color:var(--text3);font-size:12px;">
+          <span class="spinner"></span> 加载板块数据...
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Center panel -->
+  <div class="center" style="position:relative;">
+    <div class="center-head">
+      <h2 id="centerTitle">板块龙头</h2>
+      <span class="sub" id="centerSub">选择左侧板块查看</span>
+      <div class="center-tabs">
+        <div class="center-tab active" data-view="list" onclick="switchCenterView('list')">列表</div>
+        <div class="center-tab" data-view="chart" onclick="switchCenterView('chart')">K线</div>
+      </div>
+    </div>
+
+    <!-- List view -->
+    <div class="stock-header" id="stockHeader" style="display:none;">
+      <span>名称</span><span>现价</span><span>5日</span><span>20日</span><span>主力流</span><span>分</span><span>信号</span>
+    </div>
+    <div class="stock-list" id="stockList">
+      <div style="padding:60px 20px;text-align:center;color:var(--text3);font-size:13px;">
+        加载板块数据后，点击左侧板块查看龙头股
+      </div>
+    </div>
+
+    <!-- Chart view -->
+    <div class="chart-view" id="chartView">
+      <div class="chart-container" id="chartContainer"></div>
+      <div class="chart-toolbar">
+        <button class="active" data-sub="macd" onclick="switchSubChart('macd',this)">MACD</button>
+        <button data-sub="kdj" onclick="switchSubChart('kdj',this)">KDJ</button>
+        <button data-sub="vol" onclick="switchSubChart('vol',this)">成交量</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right panel -->
+  <div class="right">
+    <div class="right-empty" id="rightEmpty">
+      <div style="font-size:28px;margin-bottom:12px;opacity:.3;">&#9776;</div>
+      点击个股查看深度分析<br>
+      <span style="font-size:11px;">包含 MACD/KDJ 结构、量价关系、顶底位置、买卖点、基本面</span>
+    </div>
+    <div id="rightContent" style="display:none;"></div>
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════
+// State
+// ════════════════════════════════════════════
+let stockDB = [];
+let sectorData = [];
+let marketData = null;
+let activeSector = null;
+let activeStock = null;   // {symbol, name} of selected stock
+let activeStockData = null; // full analysis result
+let currentSubChart = 'macd';
+let chartInstance = null;
+
+// ════════════════════════════════════════════
+// Init
+// ════════════════════════════════════════════
+async function init() {
+  try {
+    const r = await fetch('/api/stocks');
+    stockDB = await r.json();
+  } catch(e) {}
+  loadSectors();
+}
+
+// ════════════════════════════════════════════
+// Top bar: Market
+// ════════════════════════════════════════════
+function renderTopBar(m) {
+  if (!m) return;
+  const el = document.getElementById('topIdx');
+  const dot = m.pass ? '<span class="status-dot ok"></span>' : '<span class="status-dot bad"></span>';
+  const statusText = m.pass ? 'MA60上方' : 'MA60下方';
+  const chg5 = m.chg_5d != null ? ((m.chg_5d >= 0 ? '+' : '') + m.chg_5d + '%') : '--';
+  const chg5c = (m.chg_5d||0) >= 0 ? 'up' : 'down';
+  el.innerHTML = `
+    ${dot}<span>${statusText}</span>
+    <span style="color:var(--text3)">|</span>
+    <span>上证 ${m.index || '--'}</span>
+    <span style="color:var(--text3)">MA60 ${m.ma60 || '--'}</span>
+    <span style="color:var(--text3)">|</span>
+    <span>趋势 <b>${m.trend || '--'}</b></span>
+    <span class="${chg5c}">${chg5}</span>
+  `;
+  document.getElementById('topAdvice').textContent = m.advice || '';
+}
+
+// ════════════════════════════════════════════
+// Left: Sectors
+// ════════════════════════════════════════════
+async function loadSectors() {
+  try {
+    const r = await fetch('/api/sectors');
+    const data = await r.json();
+    sectorData = data.sectors || [];
+    marketData = data.market;
+    renderTopBar(marketData);
+    renderSectorList();
+    // Auto-select first sector
+    if (sectorData.length) selectSector(0);
+  } catch(e) {
+    document.getElementById('sectorList').innerHTML =
+      `<div style="padding:16px;color:#fca5a5;font-size:12px;">加载失败: ${e.message}</div>`;
+  }
+}
+
+function renderSectorList() {
+  const el = document.getElementById('sectorList');
+  el.innerHTML = '';
+  sectorData.forEach((s, i) => {
+    const chg = s.avg_chg_5d;
+    const chgCls = chg >= 0 ? 'up' : 'down';
+    const flowCls = s.fund_flow.includes('流入') ? 'in' : (s.fund_flow.includes('流出') ? 'out' : 'flat');
+    const mainFlow = s.main_flow_today || 0;
+    const flowAmt = Math.abs(mainFlow) >= 10000
+      ? (mainFlow / 10000).toFixed(1) + '亿'
+      : (mainFlow / 1).toFixed(0) + '万';
+    const flowSign = mainFlow >= 0 ? '+' : '';
+    const div = document.createElement('div');
+    div.className = 'sec-item' + (i === 0 ? ' active' : '');
+    div.dataset.idx = i;
+    div.onclick = () => selectSector(i);
+    div.innerHTML = `
+      <span class="sec-dot" style="background:${s.color}"></span>
+      <span class="sec-name">${s.name}</span>
+      <span class="sec-flow ${flowCls}" title="当日主力净流入">${flowSign}${flowAmt}</span>
+      <span class="sec-chg ${chgCls}">${chg >= 0 ? '+' : ''}${chg}%</span>
+    `;
+    el.appendChild(div);
+  });
+}
+
+function selectSector(idx) {
+  activeSector = idx;
+  const s = sectorData[idx];
+  // Highlight
+  document.querySelectorAll('.sec-item').forEach((el, i) => el.classList.toggle('active', i === idx));
+  // Update center
+  document.getElementById('centerTitle').textContent = s.name;
+  const fmtFlow = v => Math.abs(v) >= 10000 ? (v/10000).toFixed(1)+'亿' : v.toFixed(0)+'万';
+  const mfToday = s.main_flow_today || 0;
+  const mf5d = s.main_flow_5d || 0;
+  document.getElementById('centerSub').innerHTML =
+    `${s.total_stocks}只 | 评分 ${s.sector_score} | 信号 ${s.signal_count}/${s.total_stocks} | ` +
+    `<span class="${mfToday>=0?'up':'down'}">主力今日 ${mfToday>=0?'+':''}${fmtFlow(mfToday)}</span> ` +
+    `<span style="color:var(--text3)">5日 ${mf5d>=0?'+':''}${fmtFlow(mf5d)}</span>`;
+  renderStockList(s.stocks);
+  // Switch to list view
+  switchCenterView('list');
+}
+
+// ════════════════════════════════════════════
+// Center: Stock List
+// ════════════════════════════════════════════
+function renderStockList(stocks) {
+  const el = document.getElementById('stockList');
+  document.getElementById('stockHeader').style.display = 'grid';
+  el.innerHTML = '';
+  if (!stocks || !stocks.length) {
+    el.innerHTML = '<div style="padding:40px;text-align:center;color:var(--text3);">该板块暂无数据</div>';
+    return;
+  }
+  stocks.forEach(s => {
+    const chg5c = (s.chg_5d||0) >= 0 ? 'up' : 'down';
+    const chg20c = (s.chg_20d||0) >= 0 ? 'up' : 'down';
+    const scoreColor = s.tech_score >= 70 ? '#10b981' : s.tech_score >= 50 ? '#f59e0b' : s.tech_score >= 30 ? '#6b7280' : '#374151';
+    const tags = s.signals.length
+      ? s.signals.map(t => `<span class="s-tag">${t}</span>`).join('')
+      : '<span class="s-tag" style="background:var(--border);color:var(--text3);">-</span>';
+
+    const row = document.createElement('div');
+    row.className = 'stock-row';
+    row.dataset.sym = s.symbol;
+    row.onclick = () => loadStockDetail(s.symbol, s.name);
+    const mf = s.moneyflow || {};
+    const mainNet = mf.main_net || mf.total_net || 0;
+    const mfStr = Math.abs(mainNet) >= 10000 ? (mainNet/10000).toFixed(1)+'亿' : Math.round(mainNet)+'万';
+    const mfCls = mainNet >= 0 ? 'up' : 'down';
+
+    row.innerHTML = `
+      <div><div class="s-name">${s.name}</div><div class="s-code">${s.symbol.split('.')[0]}</div></div>
+      <div class="s-price">${s.price}</div>
+      <div class="s-chg ${chg5c}">${s.chg_5d >= 0 ? '+' : ''}${s.chg_5d}%</div>
+      <div class="s-chg ${chg20c}">${s.chg_20d >= 0 ? '+' : ''}${s.chg_20d}%</div>
+      <div class="s-chg ${mfCls}" style="font-size:11px">${mainNet>=0?'+':''}${mfStr}</div>
+      <div><span class="s-score" style="background:${scoreColor}">${s.tech_score}</span></div>
+      <div class="s-signals">${tags}</div>
+    `;
+    el.appendChild(row);
+  });
+}
+
+// ════════════════════════════════════════════
+// Center: Chart View (ECharts)
+// ════════════════════════════════════════════
+function switchCenterView(view) {
+  document.querySelectorAll('.center-tab').forEach(t => t.classList.toggle('active', t.dataset.view === view));
+  const listEls = [document.getElementById('stockList'), document.getElementById('stockHeader')];
+  const chartEl = document.getElementById('chartView');
+  if (view === 'list') {
+    listEls.forEach(e => e.style.display = '');
+    chartEl.classList.remove('active');
+  } else {
+    listEls.forEach(e => e.style.display = 'none');
+    chartEl.classList.add('active');
+    if (activeStockData && activeStockData.ohlcv) {
+      renderEChart(activeStockData);
+    }
+  }
+}
+
+function switchSubChart(sub, btn) {
+  currentSubChart = sub;
+  document.querySelectorAll('.chart-toolbar button').forEach(b => b.classList.toggle('active', b.dataset.sub === sub));
+  if (activeStockData) renderEChart(activeStockData);
+}
+
+function renderEChart(data) {
+  const container = document.getElementById('chartContainer');
+  if (!chartInstance) {
+    chartInstance = echarts.init(container, null, { renderer: 'canvas' });
+    window.addEventListener('resize', () => chartInstance && chartInstance.resize());
+  }
+  const o = data.ohlcv;
+  if (!o || !o.dates || !o.dates.length) return;
+
+  const upColor = '#ef4444', downColor = '#26a69a';
+
+  // Candlestick data: [open, close, low, high]
+  const candleData = o.dates.map((_, i) => [o.open[i], o.close[i], o.low[i], o.high[i]]);
+
+  const gridTop = { left: '6%', right: '3%', top: '6%', height: '52%' };
+  const gridBot = { left: '6%', right: '3%', top: '65%', height: '22%' };
+
+  const xAxisShared = {
+    type: 'category', data: o.dates, boundaryGap: false,
+    axisLine: { lineStyle: { color: '#2a3040' } },
+    axisLabel: { color: '#6b7280', fontSize: 10 },
+    splitLine: { show: false },
+  };
+
+  let subSeries = [];
+  let subYAxis = {};
+  let subTitle = '';
+
+  if (currentSubChart === 'macd') {
+    subTitle = 'MACD';
+    const barColors = o.macd_h.map(v => (v >= 0 ? upColor : downColor));
+    subSeries = [
+      { name: 'DIF', type: 'line', data: o.macd, xAxisIndex: 1, yAxisIndex: 1, lineStyle: { width: 1 }, symbol: 'none', itemStyle: { color: '#2196F3' } },
+      { name: 'DEA', type: 'line', data: o.macd_s, xAxisIndex: 1, yAxisIndex: 1, lineStyle: { width: 1 }, symbol: 'none', itemStyle: { color: '#FF9800' } },
+      { name: 'MACD', type: 'bar', data: o.macd_h.map((v,i) => ({ value: v, itemStyle: { color: barColors[i] } })), xAxisIndex: 1, yAxisIndex: 1, barWidth: '60%' },
+    ];
+    subYAxis = { gridIndex: 1, scale: true, splitNumber: 2, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: '#6b7280', fontSize: 9 }, splitLine: { lineStyle: { color: '#1e2330' } } };
+  } else if (currentSubChart === 'kdj') {
+    subTitle = 'KDJ';
+    subSeries = [
+      { name: 'K', type: 'line', data: o.kdj_k || [], xAxisIndex: 1, yAxisIndex: 1, lineStyle: { width: 1 }, symbol: 'none', itemStyle: { color: '#f59e0b' } },
+      { name: 'D', type: 'line', data: o.kdj_d || [], xAxisIndex: 1, yAxisIndex: 1, lineStyle: { width: 1 }, symbol: 'none', itemStyle: { color: '#3b82f6' } },
+      { name: 'J', type: 'line', data: o.kdj_j || [], xAxisIndex: 1, yAxisIndex: 1, lineStyle: { width: 1 }, symbol: 'none', itemStyle: { color: '#a78bfa' } },
+    ];
+    subYAxis = { gridIndex: 1, min: -20, max: 120, splitNumber: 3, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: '#6b7280', fontSize: 9 }, splitLine: { lineStyle: { color: '#1e2330' } } };
+  } else {
+    subTitle = '成交量';
+    const volColors = o.close.map((c, i) => (i === 0 || c >= o.open[i]) ? upColor : downColor);
+    subSeries = [
+      { name: 'VOL', type: 'bar', data: o.volume.map((v,i) => ({ value: v, itemStyle: { color: volColors[i], opacity: 0.7 } })), xAxisIndex: 1, yAxisIndex: 1, barWidth: '60%' },
+    ];
+    subYAxis = { gridIndex: 1, scale: true, splitNumber: 2, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: '#6b7280', fontSize: 9, formatter: v => v >= 1e8 ? (v/1e8).toFixed(0)+'亿' : v >= 1e4 ? (v/1e4).toFixed(0)+'万' : v }, splitLine: { lineStyle: { color: '#1e2330' } } };
+  }
+
+  const option = {
+    backgroundColor: '#0a0c10',
+    animation: false,
+    tooltip: {
+      trigger: 'axis', axisPointer: { type: 'cross', lineStyle: { color: '#6366f1', opacity: 0.3 } },
+      backgroundColor: '#1a1d28', borderColor: '#2a3040', textStyle: { color: '#e4e6eb', fontSize: 11 },
+    },
+    legend: {
+      data: ['MA5','MA20','MA60'], top: 2, left: 'center', textStyle: { color: '#6b7280', fontSize: 10 },
+      itemWidth: 14, itemHeight: 2,
+    },
+    axisPointer: { link: [{ xAxisIndex: [0, 1] }] },
+    dataZoom: [
+      { type: 'inside', xAxisIndex: [0, 1], start: 30, end: 100 },
+      { type: 'slider', xAxisIndex: [0, 1], bottom: 4, height: 14, borderColor: '#2a3040', fillerColor: 'rgba(99,102,241,.15)', handleStyle: { color: '#6366f1' }, textStyle: { color: '#6b7280', fontSize: 9 } },
+    ],
+    grid: [gridTop, gridBot],
+    xAxis: [
+      { ...xAxisShared, gridIndex: 0, axisLabel: { show: false } },
+      { ...xAxisShared, gridIndex: 1 },
+    ],
+    yAxis: [
+      { gridIndex: 0, scale: true, splitNumber: 4, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: '#6b7280', fontSize: 10 }, splitLine: { lineStyle: { color: '#1e2330' } } },
+      subYAxis,
+    ],
+    series: [
+      {
+        name: 'K线', type: 'candlestick', data: candleData,
+        itemStyle: { color: upColor, color0: downColor, borderColor: upColor, borderColor0: downColor },
+        barWidth: '55%',
+      },
+      { name: 'MA5', type: 'line', data: o.ma5, symbol: 'none', lineStyle: { width: 1, color: '#f59e0b' } },
+      { name: 'MA20', type: 'line', data: o.ma20, symbol: 'none', lineStyle: { width: 1, color: '#3b82f6' } },
+      { name: 'MA60', type: 'line', data: o.ma60, symbol: 'none', lineStyle: { width: 1, color: '#a78bfa' } },
+      ...subSeries,
+    ],
+  };
+
+  chartInstance.setOption(option, true);
+  setTimeout(() => chartInstance.resize(), 50);
+}
+
+// ════════════════════════════════════════════
+// Load stock detail (right panel + chart)
+// ════════════════════════════════════════════
+async function loadStockDetail(symbol, name) {
+  // Highlight row
+  document.querySelectorAll('.stock-row').forEach(r => r.classList.toggle('active', r.dataset.sym === symbol));
+  activeStock = { symbol, name };
+
+  const rightEl = document.getElementById('rightContent');
+  const emptyEl = document.getElementById('rightEmpty');
+  emptyEl.style.display = 'none';
+  rightEl.style.display = 'block';
+  rightEl.innerHTML = `<div style="padding:40px;text-align:center;color:var(--text2);font-size:12px;"><span class="spinner"></span> 分析 ${name}...</div>`;
+
+  try {
+    const r = await fetch('/api/analyze', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ query: symbol }) });
+    const data = await r.json();
+    if (data.error) {
+      rightEl.innerHTML = `<div style="padding:20px;color:#fca5a5;font-size:13px;">${data.error}</div>`;
+      return;
+    }
+    activeStockData = data;
+    renderRightPanel(data);
+    // If chart view is active, render chart
+    if (document.getElementById('chartView').classList.contains('active')) {
+      renderEChart(data);
+    }
+  } catch(e) {
+    rightEl.innerHTML = `<div style="padding:20px;color:#fca5a5;font-size:13px;">请求失败: ${e.message}</div>`;
+  }
+}
+
+// ════════════════════════════════════════════
+// Right panel rendering
+// ════════════════════════════════════════════
+function renderRightPanel(d) {
+  const el = document.getElementById('rightContent');
+  const r = d.risk || {};
+  const scoreColor = d.tech_score >= 70 ? '#10b981' : d.tech_score >= 50 ? '#f59e0b' : d.tech_score >= 30 ? '#6b7280' : '#ef4444';
+  const deep = d.deep || {};
+  const vp = deep.volume_price || {};
+  const cp = deep.cycle_position || {};
+  const tp = deep.trade_points || {};
+  const ms = deep.macd_structure || {};
+  const ks = deep.kdj_structure || {};
+  const fund = d.fundamentals || {};
+  const diag = d.diagnosis || {};
+  const mf = d.moneyflow || {};
+
+  let tags = d.signals.map(s => `<span class="tag tag-sig">${s}</span>`).join('');
+  if (!d.signals.length) tags = '<span class="tag tag-nosig">无信号</span>';
+  if (d.volume_burst) tags += '<span class="tag tag-vol">放量</span>';
+  if (d.trend && d.trend !== '—') tags += `<span class="tag tag-trend">${d.trend}</span>`;
+  if (d.rsi_status && d.rsi_status !== '中性') {
+    tags += `<span class="tag ${d.rsi_status.includes('卖')?'tag-rsi-l':'tag-rsi-h'}">${d.rsi_status}</span>`;
+  }
+
+  const fmt = v => v != null ? ((v >= 0 ? '+' : '') + v + '%') : '--';
+  const cls = v => (v||0) >= 0 ? 'up' : 'down';
+
+  el.innerHTML = `
+    <!-- Header -->
+    <div class="right-head">
+      <div>
+        <h3>${d.name} <span class="r-code">${d.symbol}</span></h3>
+      </div>
+      <span class="r-score" style="background:${scoreColor}">${d.tech_score}</span>
+    </div>
+    <div style="padding:8px 14px;border-bottom:1px solid var(--border);">
+      <div class="tags">${tags}</div>
+      <div class="d-grid">
+        <div class="d-box"><div class="dl">现价</div><div class="dv">${r.price||'--'}</div></div>
+        <div class="d-box"><div class="dl">RSI</div><div class="dv ${r.rsi<=30?'down':r.rsi>=70?'up':''}">${r.rsi||'--'}</div></div>
+        <div class="d-box"><div class="dl">5日</div><div class="dv ${cls(d.chg_5d)}">${fmt(d.chg_5d)}</div></div>
+        <div class="d-box"><div class="dl">20日</div><div class="dv ${cls(d.chg_20d)}">${fmt(d.chg_20d)}</div></div>
+        <div class="d-box"><div class="dl">量比</div><div class="dv">${d.vol_ratio}</div></div>
+        <div class="d-box"><div class="dl">仓位</div><div class="dv">${r.position_pct||'--'}%</div></div>
+      </div>
+      <div style="font-size:11px;color:var(--text3);font-family:monospace;margin-top:2px;">
+        MA5=${r.ma5} MA20=${r.ma20} MA60=${r.ma60}
+      </div>
+    </div>
+
+    <!-- Sections -->
+    ${buildSection('综合诊断', renderDiagnosis(diag), true)}
+    ${Object.keys(mf).length ? buildSection('资金流向', renderMoneyFlow(mf), true) : ''}
+    ${buildSection('MACD/KDJ结构', renderStructure(ms, ks), true)}
+    ${buildSection('风控参数', renderRisk(r))}
+    ${buildSection('买卖点 / 支撑压力', renderTradePoints(tp))}
+    ${buildSection('量价关系', renderVolumePrice(vp))}
+    ${buildSection('顶底位置', renderCyclePosition(cp))}
+    ${fund && Object.keys(fund).length ? buildSection('基本面', renderFundamentals(fund)) : ''}
+  `;
+
+  // Bind toggle events
+  el.querySelectorAll('.detail-header').forEach(h => {
+    h.addEventListener('click', () => {
+      h.classList.toggle('open');
+      h.nextElementSibling.classList.toggle('open');
+    });
+  });
+
+  // Auto-switch to chart view with data
+  // (don't auto-switch, let user click)
+}
+
+function buildSection(title, content, openDefault) {
+  return `<div class="detail-section">
+    <div class="detail-header ${openDefault?'open':''}">${title} <span class="arrow">&#9660;</span></div>
+    <div class="detail-content ${openDefault?'open':''}">${content}</div>
+  </div>`;
+}
+
+function renderDiagnosis(diag) {
+  const bulls = (diag.bull||[]).map(t => `<li>${t}</li>`).join('') || '<li>暂无</li>';
+  const bears = (diag.bear||[]).map(t => `<li>${t}</li>`).join('') || '<li>暂无</li>';
+  return `
+    <div style="margin-bottom:8px;"><b style="font-size:11px;color:#22c55e;">&#9650; 多头</b>
+    <ul class="diag-list diag-bull">${bulls}</ul></div>
+    <div><b style="font-size:11px;color:#ef4444;">&#9660; 空头</b>
+    <ul class="diag-list diag-bear">${bears}</ul></div>
+  `;
+}
+
+function renderMoneyFlow(mf) {
+  const fmtAmt = v => {
+    if (v == null) return '--';
+    const abs = Math.abs(v);
+    return (v >= 0 ? '+' : '-') + (abs >= 10000 ? (abs/10000).toFixed(2)+'亿' : abs.toFixed(0)+'万');
+  };
+  const cls = v => (v||0) >= 0 ? 'up' : 'down';
+  return `
+    <div class="d-row"><span class="dl">当日主力净流入</span><span class="dv ${cls(mf.main_net)}">${fmtAmt(mf.main_net)}</span></div>
+    <div class="d-row"><span class="dl">当日散户净流入</span><span class="dv ${cls(mf.retail_net)}">${fmtAmt(mf.retail_net)}</span></div>
+    <div class="d-row"><span class="dl">当日总净流入</span><span class="dv ${cls(mf.total_net)}">${fmtAmt(mf.total_net)}</span></div>
+    <div style="height:4px;border-bottom:1px solid var(--border);margin:4px 0;"></div>
+    <div class="d-row"><span class="dl">5日主力累计</span><span class="dv ${cls(mf.main_net_5d)}">${fmtAmt(mf.main_net_5d)}</span></div>
+    <div class="d-row"><span class="dl">5日总累计</span><span class="dv ${cls(mf.net_5d)}">${fmtAmt(mf.net_5d)}</span></div>
+    <div style="margin-top:6px;font-size:11px;color:var(--text2);">资金方向: <b>${mf.flow_dir||'--'}</b></div>
+    <div style="font-size:10px;color:var(--text3);margin-top:4px;">数据来源: Tushare (大单+超大单=主力, 小单+中单=散户)</div>
+  `;
+}
+
+function renderStructure(ms, ks) {
+  let rows = '';
+  if (ms.cross) rows += `<div class="d-row"><span class="dl">MACD交叉</span><span class="dv" style="color:${ms.cross==='金叉'?'#22c55e':'#ef4444'}">${ms.cross}</span></div>`;
+  if (ms.zero_axis) rows += `<div class="d-row"><span class="dl">零轴位置</span><span class="dv">${ms.zero_axis}</span></div>`;
+  if (ms.bars_trend) rows += `<div class="d-row"><span class="dl">柱状趋势</span><span class="dv">${ms.bars_trend}</span></div>`;
+  if (ms.divergence) rows += `<div class="d-row"><span class="dl">MACD背离</span><span class="dv" style="color:var(--amber)">${ms.divergence}</span></div>`;
+  rows += '<div style="height:6px;"></div>';
+  if (ks.cross) rows += `<div class="d-row"><span class="dl">KDJ交叉</span><span class="dv" style="color:${ks.cross.includes('金叉')?'#22c55e':'#ef4444'}">${ks.cross}</span></div>`;
+  if (ks.zone) rows += `<div class="d-row"><span class="dl">KDJ区域</span><span class="dv">${ks.zone}</span></div>`;
+  if (ks.j_extreme) rows += `<div class="d-row"><span class="dl">J值极端</span><span class="dv" style="color:var(--amber)">${ks.j_extreme}</span></div>`;
+  return rows || '<span style="color:var(--text3);font-size:12px;">暂无结构信号</span>';
+}
+
+function renderRisk(r) {
+  return `
+    <div class="d-row"><span class="dl">止损</span><span class="dv" style="color:#fca5a5">${r.stop_loss} (${r.stop_loss_pct}%)</span></div>
+    <div class="d-row"><span class="dl">止盈</span><span class="dv" style="color:#86efac">${r.take_profit} (+${r.take_profit_pct}%)</span></div>
+    <div class="d-row"><span class="dl">暴跌保护</span><span class="dv">${r.crash_line}</span></div>
+    <div class="d-row"><span class="dl">回撤保护</span><span class="dv">${r.trailing_atr} (1xATR)</span></div>
+  `;
+}
+
+function renderTradePoints(tp) {
+  let html = '<div class="range-box">';
+  html += `<div class="range-item range-buy"><div class="rl">建议买入</div><div class="rv">${(tp.buy_range||[])[0]} ~ ${(tp.buy_range||[])[1]}</div></div>`;
+  html += `<div class="range-item range-sell"><div class="rl">建议卖出</div><div class="rv">${(tp.sell_range||[])[0]} ~ ${(tp.sell_range||[])[1]}</div></div>`;
+  html += '</div>';
+
+  if (tp.supports && tp.supports.length) {
+    html += '<div style="font-size:11px;color:var(--text3);margin-bottom:4px;">支撑位</div>';
+    tp.supports.forEach(s => {
+      html += `<div class="sr-row sr-support"><span class="sr-type">${s.type}</span><span class="sr-price">${s.price}</span><span class="sr-str">${s.strength}</span></div>`;
+    });
+  }
+  if (tp.resistances && tp.resistances.length) {
+    html += '<div style="font-size:11px;color:var(--text3);margin:6px 0 4px;">压力位</div>';
+    tp.resistances.forEach(r => {
+      html += `<div class="sr-row sr-resist"><span class="sr-type">${r.type}</span><span class="sr-price">${r.price}</span><span class="sr-str">${r.strength}</span></div>`;
+    });
+  }
+  return html;
+}
+
+function renderVolumePrice(vp) {
+  if (!vp.vp_type) return '<span style="color:var(--text3);font-size:12px;">暂无数据</span>';
+  const sc = 'senti-' + (vp.sentiment||'neutral');
+  return `
+    <div class="d-row"><span class="dl">量价类型</span><span class="dv">${vp.vp_type}</span></div>
+    <div class="d-row"><span class="dl">量比</span><span class="dv">${vp.vol_ratio}</span></div>
+    <div class="d-row"><span class="dl">5日均量比</span><span class="dv">${vp.vol_ratio_5}</span></div>
+    <div class="d-row"><span class="dl">量能趋势</span><span class="dv">${vp.vol_trend}</span></div>
+    <div class="d-row"><span class="dl">OBV趋势</span><span class="dv">${vp.obv_trend}</span></div>
+    <div style="margin-top:6px;"><span class="senti ${sc}">${vp.sentiment}</span> <span style="font-size:11px;color:var(--text2);margin-left:4px;">${vp.description}</span></div>
+  `;
+}
+
+function renderCyclePosition(cp) {
+  if (cp.pct_52w == null) return '<span style="color:var(--text3);font-size:12px;">暂无数据</span>';
+  const zc = {'底部':'zone-bottom','低位':'zone-low','中低':'zone-midlow','中高':'zone-midhigh','高位':'zone-high','顶部':'zone-top'}[cp.zone]||'zone-midlow';
+  return `
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+      <span class="zone-badge ${zc}">${cp.zone} ${cp.pct_52w}%</span>
+      <span style="font-size:11px;color:var(--text2)">${cp.zone_desc}</span>
+    </div>
+    <div class="pos-bar"><div class="pos-fill" style="width:100%"></div><div class="pos-dot" style="left:${Math.min(Math.max(cp.pct_52w,2),98)}%"></div></div>
+    <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text3);margin-bottom:8px;">
+      <span>52周低 ${cp.low_52w}</span><span>52周高 ${cp.high_52w}</span>
+    </div>
+    <div class="d-row"><span class="dl">偏离MA60</span><span class="dv ${cp.dist_ma60>=0?'up':'down'}">${cp.dist_ma60>0?'+':''}${cp.dist_ma60}%</span></div>
+    ${cp.dist_ma250!=null?`<div class="d-row"><span class="dl">偏离年线</span><span class="dv ${cp.dist_ma250>=0?'up':'down'}">${cp.dist_ma250>0?'+':''}${cp.dist_ma250}%</span></div>`:''}
+    <div class="d-row"><span class="dl">MACD动能</span><span class="dv">${cp.momentum}</span></div>
+  `;
+}
+
+function renderFundamentals(f) {
+  const items = [];
+  if (f.pe != null) items.push(['PE', f.pe]);
+  if (f.pb != null) items.push(['PB', f.pb]);
+  if (f.market_cap != null) items.push(['市值(亿)', f.market_cap]);
+  if (f.revenue_growth != null) items.push(['营收增长', f.revenue_growth+'%']);
+  if (f.profit_margin != null) items.push(['净利率', f.profit_margin+'%']);
+  if (f.dividend_yield != null) items.push(['股息率', f.dividend_yield+'%']);
+  if (!items.length) return '<span style="color:var(--text3);font-size:12px;">暂无数据</span>';
+  return `<div class="fund-grid">${items.map(([l,v]) => `<div class="fund-item"><div class="fl">${l}</div><div class="fv">${v}</div></div>`).join('')}</div>`;
+}
+
+// ════════════════════════════════════════════
+// Search
+// ════════════════════════════════════════════
+const searchInput = document.getElementById('searchInput');
+const sugDrop = document.getElementById('sugDrop');
+
+searchInput.addEventListener('input', () => {
+  const q = searchInput.value.trim().toLowerCase();
+  if (!q) { sugDrop.classList.remove('show'); return; }
+  const matches = stockDB.filter(s =>
+    s.name.toLowerCase().includes(q) ||
+    s.symbol.toLowerCase().includes(q) ||
+    s.symbol.split('.')[0].includes(q)
+  ).slice(0, 10);
+
+  if (!matches.length) {
+    if (/^\d{6}$/.test(q)) {
+      sugDrop.innerHTML = `<div class="sug-item" onclick="doSearch('${q}')"><span>分析 ${q}</span><span style="color:var(--text3)">Enter</span></div>`;
+      sugDrop.classList.add('show');
+    } else { sugDrop.classList.remove('show'); }
+    return;
+  }
+  sugDrop.innerHTML = matches.map(s =>
+    `<div class="sug-item" onclick="doSearch('${s.name}')"><span>${s.name}</span><span style="color:var(--text3);font-size:11px;">${s.symbol}</span></div>`
+  ).join('');
+  sugDrop.classList.add('show');
+});
+
+searchInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); doSearch(searchInput.value.trim()); }
+  if (e.key === 'Escape') sugDrop.classList.remove('show');
+});
+
+document.addEventListener('click', e => { if (!e.target.closest('.search-wrap')) sugDrop.classList.remove('show'); });
+
+function doSearch(q) {
+  if (!q) return;
+  sugDrop.classList.remove('show');
+  searchInput.value = '';
+  // Find symbol
+  const match = stockDB.find(s => s.name === q || s.symbol === q || s.symbol.startsWith(q.toUpperCase()));
+  const sym = match ? match.symbol : q;
+  const name = match ? match.name : q;
+  loadStockDetail(sym, name);
+}
+
+// ════════════════════════════════════════════
+// Start
+// ════════════════════════════════════════════
+init();
+</script>
+</body>
+</html>
